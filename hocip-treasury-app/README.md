@@ -1,167 +1,89 @@
-# HOCIP Treasury App
+<div align="center">
+  <img src="public/logo.png" alt="HOCIP Treasury App Logo" width="120" />
 
-Digital treasury management app for AFM Dzingidzingi Church of SA.
+  # HOCIP Treasury Application
 
-The app replaces manual exercise-book bookkeeping with a structured system for:
-- income capture (tithes, offerings, pledges, bank interest)
-- expense capture (purpose, amount, bank charges, approver)
-- monthly and annual reporting
-- year-to-date balances and visual dashboards
-- Excel export for sharing and audit support
+  *A digital treasury management system developed for the AFM Dzingidzingi Church of SA.*
 
-## Why This App
+  [![React](https://img.shields.io/badge/React-19-blue?style=flat&logo=react)](https://react.dev/)
+  [![Tauri](https://img.shields.io/badge/Tauri-2.0-yellow?style=flat&logo=tauri)](https://tauri.app/)
+  [![Vite](https://img.shields.io/badge/Vite-7-purple?style=flat&logo=vite)](https://vitejs.dev/)
+  [![License: Private](https://img.shields.io/badge/License-Private-red.svg)](#)
+</div>
 
-The treasurer identified recurring manual addition mistakes during month-end and year-end balancing. This app addresses that by:
-- automatically calculating totals and balances
-- organizing records by financial year
-- generating consistent monthly and annual summaries
+---
 
-## Financial Year Model
+## Project Overview
 
-The system is configured for this church financial year:
-- October 2025 to September 2026
-
-All monthly reporting and annual rollups follow this structure.
+The HOCIP Treasury Application is designed to modernize and streamline financial record-keeping. By transitioning from manual, paper-based ledgers to a structured digital system, this application significantly reduces calculation errors during month-end and year-end balancing while ensuring consistent and auditable reporting.
 
 ## Core Features
 
-- Dashboard with:
-	- year-to-date income
-	- year-to-date expenses
-	- current month balance
-	- income vs expense chart
-	- recent transaction snapshots
-- Income page:
-	- date, receipt, contributor name
-	- category entry for tithes, offerings, pledges, bank interest
-	- auto-computed total per record
-- Expenses page:
-	- date, purpose, amount, bank charges, approved by
-	- tracked totals for amount and charges
-- Monthly report:
-	- category breakdowns
-	- expense listing
-	- monthly balance banner
-	- transaction details
-- Annual report:
-	- month-by-month totals
-	- running balance
-	- Excel export
-- Persistent local storage for treasury data
-- Smooth route transition animations for page navigation
+*   **Comprehensive Dashboard:** Provides a high-level overview of year-to-date income, expenses, and current balances through data visualization.
+*   **Income Management:** Structured logging for tithes, offerings, pledges, and bank interest with automated total calculations.
+*   **Expense Tracking:** Detailed capture of expenditures, including bank charges and approver information.
+*   **Automated Reporting:** Instantly generates monthly and annual financial reports aligned with the organizational financial year (October to September).
+*   **Data Export:** One-click Excel (.xlsx) export functionality to support financial audits and secure data sharing.
+*   **Secure Storage:** Utilizes local persistent storage to ensure treasury data remains secure on the host device.
 
-## Tech Stack
+## Technical Stack
 
-- Frontend: React 19, Vite, React Router
-- Desktop shell: Tauri 2
-- Charts: Recharts
-- Date utilities: dayjs
-- ID generation: uuid
-- Icons: lucide-react
-- Excel export: xlsx
+*   **Frontend Framework:** React 19 powered by Vite
+*   **Desktop Application Shell:** Tauri 2
+*   **Data Visualization:** Recharts
+*   **Icons:** Lucide React
+*   **Utility Libraries:** Day.js (Dates), UUID (Identifiers), SheetJS/xlsx (Excel Export)
 
-## Project Structure
+## Getting Started
 
-```text
-src/
-	components/
-		Sidebar.jsx
-		Sidebar.css
-	context/
-		DataContext.js
-	pages/
-		Dashboard.jsx
-		Income.jsx
-		Expenses.jsx
-		MonthlyReport.jsx
-		AnnualReport.jsx
-		Page.css
-	utils/
-		calculations.js
-		storage.js
-		excelExport.js
-		calculations.test.js
-		financialYear.test.js
-```
+### Prerequisites
 
-## Prerequisites
+Ensure the following dependencies are installed on your system before proceeding:
+*   [Node.js](https://nodejs.org/) (v18 or newer)
+*   [Rust Toolchain](https://www.rust-lang.org/tools/install)
+*   Platform-specific Tauri prerequisites (e.g., Xcode Command Line Tools for macOS, Visual Studio C++ Build Tools for Windows).
 
-Install before running desktop builds:
-- Node.js 18+
-- Rust toolchain
-- Tauri prerequisites for your OS
+### Installation
 
-For macOS, install Xcode Command Line Tools if not already installed.
-
-## Setup
+Clone the repository and install the Node.js dependencies:
 
 ```bash
 npm install
 ```
 
-## Run (Web Dev)
+### Development
+
+To run the application in a standard web browser for UI development:
 
 ```bash
 npm run dev
 ```
 
-## Build (Web)
-
-```bash
-npm run build
-npm run preview
-```
-
-## Run (Desktop Tauri Dev)
+To run the application within the Tauri desktop shell:
 
 ```bash
 npm run tauri dev
 ```
 
-## Build (Desktop Bundle)
+### Build and Deployment
+
+To compile the frontend and build the standalone desktop application binaries (.msi, .dmg, .app):
 
 ```bash
 npm run tauri build
 ```
 
-## App Icon Generation
+**Note:** This repository is configured with a fully automated CI/CD pipeline via GitHub Actions. Pushing a version tag (e.g., `v1.0.0`) will automatically build the application for macOS and Windows and publish the installers to GitHub Releases.
 
-Generate all Tauri icon sizes from your source logo:
+## Future Roadmap
 
-```bash
-npm run tauri icon ./public/logo.png
-```
+*   Implementation of strict role-based access and approval controls.
+*   Development of an immutable audit trail to track record modifications and deletions.
+*   Support for historical multi-year data switching.
+*   Automated backup and secure restore workflows.
 
-This creates platform icon assets in src-tauri/icons.
+---
 
-## Test Scripts Used In This Project
-
-Current functional test scripts are lightweight Node-based checks:
-
-```bash
-node src/utils/calculations.test.js
-node src/utils/financialYear.test.js
-```
-
-These cover:
-- income/expense arithmetic integrity
-- month aggregation
-- cross-year transaction handling
-- financial year boundary behavior
-
-## Data and Reporting Notes
-
-- Currency display uses two-decimal formatting.
-- Income totals are derived from category values to reduce manual total errors.
-- Annual export produces a shareable workbook for reporting and audit preparation.
-
-## Roadmap Ideas
-
-- stronger role and approval controls
-- immutable audit trail for edits/deletes
-- historical multi-year switching
-- automated backup and restore workflows
-
-## License
-
-Private/internal project for HOCIP treasury digitization.
+<div align="center">
+  <i>Internal project for HOCIP treasury digitization.</i>
+</div>
