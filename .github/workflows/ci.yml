@@ -17,6 +17,9 @@ jobs:
           - macos-latest
           - windows-latest
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: ./hocip-treasury-app
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,6 +28,7 @@ jobs:
         with:
           node-version: 18
           cache: npm
+          cache-dependency-path: hocip-treasury-app/package-lock.json
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install WiX Toolset
@@ -41,6 +45,6 @@ jobs:
         with:
           name: tauri-bundles-${{ runner.os }}
           path: |
-            src-tauri/target/release/bundle/**/*.msi
-            src-tauri/target/release/bundle/**/*.dmg
-            src-tauri/target/release/bundle/**/*.app
+            hocip-treasury-app/src-tauri/target/release/bundle/**/*.msi
+            hocip-treasury-app/src-tauri/target/release/bundle/**/*.dmg
+            hocip-treasury-app/src-tauri/target/release/bundle/**/*.app
