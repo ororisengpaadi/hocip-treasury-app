@@ -1,56 +1,46 @@
 name: CI — Build macOS & Windows
-
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
   pull_request:
-    branches: [ main, master ]
-
+    branches:
+      - main
+      - master
 jobs:
   build:
-    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
-
+        os:
+          - macos-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
-
-      - name: Cache npm
-        uses: actions/cache@v4
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-node-
-
+          node-version: 18
+          cache: npm
       - name: Install Rust
-        uses: actions-rs/toolchain@v1
-        with:
-          toolchain: stable
-          override: true
-
-      - name: Windows: Install WiX (for bundling)
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install WiX Toolset
         if: runner.os == 'Windows'
         run: choco install wixtoolset -y
-
       - name: Install dependencies
         run: npm ci
-
       - name: Build frontend
         run: npm run build
-
-      - name: Build & bundle Tauri
+      - name: Build Tauri app
         run: npm run tauri build
-
-      - name: Upload artifacts
+      - name: Upload bundles
         uses: actions/upload-artifact@v4
         with:
-          name: tauri-bundles-${{ matrix.os }}
-          path: src-tauri/target/release/bundle/**
+          name: tauri-bundles-${{ runner.os }}
+          path: |
+            src-tauri/target/release/bundle/**/*.msi
+            src-tauri/target/release/bundle/**/*.dmg
+            src-tauri/target/release/bundle/**/*.app
