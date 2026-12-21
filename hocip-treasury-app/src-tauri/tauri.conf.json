@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "hocip-treasury-app",
+  "productName": "HOCIP Treasury",
   "version": "0.1.0",
   "identifier": "hocip-treasury-app",
   "build": {
@@ -12,9 +12,13 @@
   "app": {
     "windows": [
       {
-        "title": "hocip-treasury-app",
-        "width": 800,
-        "height": 600
+        "title": "HOCIP Treasury",
+        "width": 1280,
+        "height": 760,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "maximized": true,
+        "center": true
       }
     ],
     "security": {

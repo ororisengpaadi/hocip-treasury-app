@@ -1,5 +1,6 @@
 import { useData } from '../context/DataContext';
-import { MONTHS, getMonthlyTotals, formatCurrency } from '../utils/calculations';
+import { getMonthlyTotals, formatCurrency, expenseTotal } from '../utils/calculations';
+import { categoryLabel } from '../utils/dataModel';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer,
@@ -20,11 +21,14 @@ export default function Dashboard() {
 
   // Find the current month within the financial year, or fall back to first month
   const currentMonthKey = dayjs().format('YYYY-MM');
-  const currentMonth    = monthlyTotals.find(m => m.key === currentMonthKey) || monthlyTotals[0];
+  // Outside the financial year, show the nearest month (last month once the year has ended).
+  const currentMonth    = monthlyTotals.find(m => m.key === currentMonthKey)
+    || (currentMonthKey > monthlyTotals[monthlyTotals.length - 1].key ? monthlyTotals[monthlyTotals.length - 1] : monthlyTotals[0]);
 
   const totalIncome   = data.income.reduce((acc, r) => acc + r.totalPaid, 0);
-  const totalExpenses = data.expenses.reduce((acc, r) => acc + r.amount + r.bankCharges, 0);
-  const yearBalance   = totalIncome - totalExpenses;
+  const totalExpenses = data.expenses.reduce((acc, r) => acc + expenseTotal(r), 0);
+  const opening       = data.settings.openingBalance || 0;
+  const yearBalance   = opening + totalIncome - totalExpenses;
 
   const chartData = monthlyTotals.map(m => ({
     name:     m.short,
@@ -32,8 +36,8 @@ export default function Dashboard() {
     Expenses: parseFloat(m.totalExpenses.toFixed(2)),
   }));
 
-  const recentIncome   = [...data.income].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
-  const recentExpenses = [...data.expenses].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+  const recentIncome   = [...data.income].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
+  const recentExpenses = [...data.expenses].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
 
   return (
     <div className="page dashboard-page">
@@ -73,8 +77,9 @@ export default function Dashboard() {
             )}
           </div>
           <div>
-            <p className="card-label">Year Balance</p>
+            <p className="card-label">Cash Balance</p>
             <p className="card-value">{formatCurrency(yearBalance)}</p>
+            {opening !== 0 && <p className="card-sub">incl. opening {formatCurrency(opening)}</p>}
           </div>
         </div>
 
@@ -90,19 +95,21 @@ export default function Dashboard() {
       </div>
 
       {/* Bar chart */}
-      <div className="card">
+      <div className="card chart-card">
         <h2>Income vs Expenses — Monthly Overview</h2>
-        <ResponsiveContainer width="100%" height={220}>
+        <div className="chart-box">
+        <ResponsiveContainer width="100%" height="100%">
           <BarChart data={chartData} margin={{ top: 10, right: 20, left: 20, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e5e5ea" />
             <XAxis dataKey="name" tick={{ fontSize: 13, fill: '#6e6e73' }} />
-            <YAxis tickFormatter={v => `R${v}`} tick={{ fontSize: 13, fill: '#6e6e73' }} />
-            <Tooltip formatter={value => [`R ${value.toFixed(2)}`]} />
+            <YAxis width={70} tickFormatter={v => (v >= 1000 ? `R${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : `R${v}`)} tick={{ fontSize: 13, fill: '#6e6e73' }} />
+            <Tooltip formatter={value => formatCurrency(value)} />
             <Legend />
             <Bar dataKey="Income"   fill="#34c759" radius={[5, 5, 0, 0]} />
             <Bar dataKey="Expenses" fill="#ff3b30" radius={[5, 5, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
+        </div>
       </div>
 
       {/* Recent activity */}
@@ -117,7 +124,7 @@ export default function Dashboard() {
                 <tr>
                   <th>Date</th>
                   <th>Name</th>
-                  <th>Total</th>
+                  <th className="num">Total</th>
                 </tr>
               </thead>
               <tbody>
@@ -125,7 +132,7 @@ export default function Dashboard() {
                   <tr key={r.id}>
                     <td>{dayjs(r.date).format('DD MMM')}</td>
                     <td>{r.name}</td>
-                    <td className="income-cell">{formatCurrency(r.totalPaid)}</td>
+                    <td className="num income-cell">{formatCurrency(r.totalPaid)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -142,16 +149,16 @@ export default function Dashboard() {
               <thead>
                 <tr>
                   <th>Date</th>
-                  <th>Purpose</th>
-                  <th>Amount</th>
+                  <th>Category</th>
+                  <th className="num">Amount</th>
                 </tr>
               </thead>
               <tbody>
                 {recentExpenses.map(r => (
                   <tr key={r.id}>
                     <td>{dayjs(r.date).format('DD MMM')}</td>
-                    <td>{r.purpose}</td>
-                    <td className="expense-cell">{formatCurrency(r.amount)}</td>
+                    <td>{categoryLabel(data.settings.expenseCategories, r.categoryId)}</td>
+                    <td className="num expense-cell">{formatCurrency(expenseTotal(r))}</td>
                   </tr>
                 ))}
               </tbody>

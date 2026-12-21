@@ -1,58 +1,117 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useData } from '../context/DataContext';
-import { MONTHS, filterByMonth, formatCurrency } from '../utils/calculations';
-import { v4 as uuidv4 } from 'uuid';
-import { Pencil, Trash2 } from 'lucide-react';
+import { MONTHS, filterByMonth, formatCurrency, roundCents } from '../utils/calculations';
+import {
+  FY_START, FY_END, defaultEntryDate, isInFinancialYear, nextReceiptNo, newId,
+} from '../utils/dataModel';
+import MoneyInput from '../components/MoneyInput';
+import { Pencil, Search, Trash2 } from 'lucide-react';
 import dayjs from 'dayjs';
 import './Page.css';
 
-const EMPTY = {
-  date:         dayjs().format('YYYY-MM-DD'),
-  receiptNo:    '',
-  name:         '',
-  tithes:       '',
-  offerings:    '',
-  pledges:      '',
-  bankInterest: '',
-};
+function emptyForm(income, date = defaultEntryDate()) {
+  return { date, receiptNo: nextReceiptNo(income), name: '', amounts: {} };
+}
 
 export default function Income() {
   const { data, updateData } = useData();
-  const [form, setForm]           = useState(EMPTY);
+  const { incomeCategories } = data.settings;
+
+  const [form, setForm]           = useState(() => emptyForm(data.income));
   const [editId, setEditId]       = useState(null);
   const [selectedMonth, setMonth] = useState('all');
+  const [search, setSearch]       = useState('');
   const [error, setError]         = useState('');
+  const [confirmDup, setConfirmDup] = useState(false);
   const [deleteId, setDeleteId]   = useState(null);
+  const nameRef = useRef(null);
 
-  // Live computed total from sub-fields
-  const computed =
-    (parseFloat(form.tithes)       || 0) +
-    (parseFloat(form.offerings)    || 0) +
-    (parseFloat(form.pledges)      || 0) +
-    (parseFloat(form.bankInterest) || 0);
+  // Active categories, plus any hidden one this record already uses.
+  const formCategories = incomeCategories.filter(c => !c.archived || parseFloat(form.amounts[c.id]));
+  const tableCategories = incomeCategories.filter(
+    c => !c.archived || data.income.some(r => r.amounts?.[c.id]),
+  );
+
+  const computed = roundCents(
+    Object.values(form.amounts).reduce((acc, v) => acc + (parseFloat(v) || 0), 0),
+  );
+
+  const contributorNames = useMemo(
+    () => [...new Set(data.income.map(r => r.name).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [data.income],
+  );
+
+  const receiptClash = form.receiptNo.trim()
+    ? data.income.find(r => r.id !== editId && r.receiptNo === form.receiptNo.trim())
+    : null;
+
+  const dateOutsideFY = form.date && !isInFinancialYear(form.date);
+
+  function resetForm(keepDate) {
+    setForm(emptyForm(data.income, keepDate ? form.date : undefined));
+    setEditId(null);
+    setError('');
+    setConfirmDup(false);
+  }
 
   function handleChange(e) {
     const { name, value } = e.target;
     setForm(f => ({ ...f, [name]: value }));
     if (error) setError('');
+    setConfirmDup(false);
+  }
+
+  function handleAmount(id, value) {
+    setForm(f => ({ ...f, amounts: { ...f.amounts, [id]: value } }));
+    if (error) setError('');
+    setConfirmDup(false);
   }
 
   function handleSubmit(e) {
     e.preventDefault();
-    if (!form.date || !form.name) {
-      setError('Date and Name are required.');
+    if (!form.date || !form.name.trim()) {
+      setError('Date and contributor name are required.');
       return;
     }
+    if (dateOutsideFY) {
+      setError(`The date must fall inside the financial year (${dayjs(FY_START).format('D MMM YYYY')} to ${dayjs(FY_END).format('D MMM YYYY')}), otherwise it will not appear in any report.`);
+      return;
+    }
+    if (computed <= 0) {
+      setError('Enter at least one amount.');
+      return;
+    }
+    if (Object.values(form.amounts).some(v => parseFloat(v) < 0)) {
+      setError('Amounts cannot be negative.');
+      return;
+    }
+
+    const amounts = {};
+    Object.entries(form.amounts).forEach(([id, v]) => {
+      const n = roundCents(v);
+      if (n) amounts[id] = n;
+    });
+
+    const name = form.name.trim().replace(/\s+/g, ' ');
+    // Match a known contributor regardless of capitalisation, to keep one spelling.
+    const knownName = contributorNames.find(n => n.toLowerCase() === name.toLowerCase()) || name;
+
+    const duplicate = data.income.find(r =>
+      r.id !== editId && r.date === form.date &&
+      r.name.toLowerCase() === knownName.toLowerCase() && r.totalPaid === computed,
+    );
+    if (duplicate && !confirmDup) {
+      setConfirmDup(true);
+      return;
+    }
+
     const record = {
-      id:           editId || uuidv4(),
-      date:         form.date,
-      receiptNo:    form.receiptNo.trim(),
-      name:         form.name.trim(),
-      tithes:       parseFloat(form.tithes)       || 0,
-      offerings:    parseFloat(form.offerings)    || 0,
-      pledges:      parseFloat(form.pledges)      || 0,
-      bankInterest: parseFloat(form.bankInterest) || 0,
-      totalPaid:    computed,
+      id:        editId || newId(),
+      date:      form.date,
+      receiptNo: form.receiptNo.trim(),
+      name:      knownName,
+      amounts,
+      totalPaid: computed,
     };
 
     const newIncome = editId
@@ -60,152 +119,123 @@ export default function Income() {
       : [...data.income, record];
 
     updateData({ ...data, income: newIncome });
-    setForm(EMPTY);
+    // Keep the service date for the next contributor; suggest the next receipt.
+    setForm(emptyForm(newIncome, form.date));
     setEditId(null);
     setError('');
+    setConfirmDup(false);
+    nameRef.current?.focus();
   }
 
   function handleEdit(record) {
-    setForm({
-      date:         record.date,
-      receiptNo:    record.receiptNo,
-      name:         record.name,
-      tithes:       record.tithes.toString(),
-      offerings:    record.offerings.toString(),
-      pledges:      record.pledges.toString(),
-      bankInterest: record.bankInterest.toString(),
-    });
+    const amounts = {};
+    Object.entries(record.amounts || {}).forEach(([id, v]) => { amounts[id] = String(v); });
+    setForm({ date: record.date, receiptNo: record.receiptNo, name: record.name, amounts });
     setEditId(record.id);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setError('');
+    setConfirmDup(false);
+    document.querySelector('.entry-form-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function handleDelete(id) {
     updateData({ ...data, income: data.income.filter(r => r.id !== id) });
     setDeleteId(null);
+    if (id === editId) resetForm(false);
   }
 
-  const displayed = selectedMonth === 'all'
-    ? data.income
-    : filterByMonth(data.income, selectedMonth);
-
-  const sorted = [...displayed].sort((a, b) => b.date.localeCompare(a.date));
-
+  const query = search.trim().toLowerCase();
+  const displayed = (selectedMonth === 'all' ? data.income : filterByMonth(data.income, selectedMonth))
+    .filter(r => !query || r.name.toLowerCase().includes(query) || (r.receiptNo || '').toLowerCase().includes(query));
+  const sorted = [...displayed].sort((a, b) => b.date.localeCompare(a.date) || (b.receiptNo || '').localeCompare(a.receiptNo || ''));
   const totalDisplayed = sorted.reduce((acc, r) => acc + r.totalPaid, 0);
+  const deleting = data.income.find(r => r.id === deleteId);
 
   return (
     <div className="page entry-page income-page">
       <div className="page-header">
         <h1>Income</h1>
-        <p>Record tithes, offerings, pledges and bank interest</p>
+        <p>Record each contribution after the service. Totals are calculated for you.</p>
       </div>
 
       {/* ── Form ───────────────────────────────────────────────── */}
-      <div className="card entry-form-card">
-        <h2>{editId ? 'Edit Record' : 'Add Income'}</h2>
+      <div className={`card entry-form-card ${editId ? 'is-editing' : ''}`}>
+        <h2>{editId ? 'Edit income record' : 'Add income'}</h2>
+        {error && <div className="alert alert-error" role="alert">{error}</div>}
+        {confirmDup && (
+          <div className="alert alert-warning" role="alert">
+            An entry for {form.name.trim()} on {dayjs(form.date).format('D MMM YYYY')} with the same total already exists.
+            Press <strong>Save anyway</strong> if this is a second contribution.
+          </div>
+        )}
 
-        {error && <div className="alert alert-error">{error}</div>}
+        <form onSubmit={handleSubmit} className="entry-form" noValidate>
+          <div className="entry-fields">
+            <fieldset className="field-section">
+              <legend className="sr-only">Details</legend>
+              <div className="details-grid income-details">
+                <div className={`form-group ${dateOutsideFY ? 'field-error' : ''}`}>
+                  <label htmlFor="inc-date">Date *</label>
+                  <input id="inc-date" type="date" name="date" value={form.date} min={FY_START} max={FY_END} onChange={handleChange} required />
+                  {dateOutsideFY && <span className="field-msg error">Outside the financial year</span>}
+                </div>
+                <div className={`form-group ${receiptClash ? 'field-warn' : ''}`}>
+                  <label htmlFor="inc-receipt">Receipt No.</label>
+                  <input id="inc-receipt" type="text" name="receiptNo" value={form.receiptNo} onChange={handleChange} placeholder="e.g. 001" />
+                  {receiptClash && (
+                    <span className="field-msg warn">Already used ({receiptClash.name})</span>
+                  )}
+                </div>
+                <div className="form-group span-wide">
+                  <label htmlFor="inc-name">Contributor name *</label>
+                  <input
+                    id="inc-name"
+                    ref={nameRef}
+                    type="text"
+                    name="name"
+                    value={form.name}
+                    onChange={handleChange}
+                    placeholder="Start typing to pick a previous name"
+                    list="contributor-names"
+                    autoComplete="off"
+                    required
+                  />
+                  <datalist id="contributor-names">
+                    {contributorNames.map(n => <option key={n} value={n} />)}
+                  </datalist>
+                </div>
+              </div>
+            </fieldset>
 
-        <form onSubmit={handleSubmit} className="entry-form income-entry-form">
-          <div className="entry-fields-panel income-fields-panel">
-            <div className="form-group">
-              <label>Date *</label>
-              <input type="date" name="date" value={form.date} onChange={handleChange} required />
-            </div>
-
-            <div className="form-group">
-              <label>Receipt No.</label>
-              <input
-                type="text"
-                name="receiptNo"
-                value={form.receiptNo}
-                onChange={handleChange}
-                placeholder="e.g. 001"
-              />
-            </div>
-
-            <div className="form-group name-field">
-              <label>Name (Contributor) *</label>
-              <input
-                type="text"
-                name="name"
-                value={form.name}
-                onChange={handleChange}
-                placeholder="Full name"
-                required
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Tithes (R)</label>
-              <input
-                type="number"
-                name="tithes"
-                value={form.tithes}
-                onChange={handleChange}
-                placeholder="0.00"
-                min="0"
-                step="0.01"
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Offerings (R)</label>
-              <input
-                type="number"
-                name="offerings"
-                value={form.offerings}
-                onChange={handleChange}
-                placeholder="0.00"
-                min="0"
-                step="0.01"
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Pledges (R)</label>
-              <input
-                type="number"
-                name="pledges"
-                value={form.pledges}
-                onChange={handleChange}
-                placeholder="0.00"
-                min="0"
-                step="0.01"
-              />
-            </div>
-
-            <div className="form-group">
-              <label>Bank Interest (R)</label>
-              <input
-                type="number"
-                name="bankInterest"
-                value={form.bankInterest}
-                onChange={handleChange}
-                placeholder="0.00"
-                min="0"
-                step="0.01"
-              />
-            </div>
+            <fieldset className="field-section">
+              <legend>Amounts received</legend>
+              <div className="amounts-grid">
+                {formCategories.map(c => (
+                  <div className="form-group" key={c.id}>
+                    <label htmlFor={`inc-amt-${c.id}`}>{c.label}</label>
+                    <MoneyInput
+                      id={`inc-amt-${c.id}`}
+                      value={form.amounts[c.id] ?? ''}
+                      onChange={v => handleAmount(c.id, v)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </fieldset>
           </div>
 
           <div className="entry-confirm-panel">
-            <p className="confirm-label">Entry total</p>
-            <strong className="confirm-total">{formatCurrency(computed)}</strong>
-            <span className="computed-hint">Calculated from category amounts.</span>
-
+            <p className="confirm-label">Total paid</p>
+            <strong className={`confirm-total ${formatCurrency(computed).length > 11 ? 'is-long' : ''}`}>{formatCurrency(computed)}</strong>
+            <span className="computed-hint">Added up from the amounts entered.</span>
             <div className="form-actions">
-            <button type="submit" className="btn btn-primary">
-              {editId ? 'Update Record' : 'Save Income'}
-            </button>
-            {editId && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => { setForm(EMPTY); setEditId(null); setError(''); }}
-              >
-                Cancel
+              <button type="submit" className="btn btn-primary">
+                {confirmDup ? 'Save anyway' : editId ? 'Update record' : 'Save income'}
               </button>
-            )}
+              {(editId || confirmDup) && (
+                <button type="button" className="btn btn-secondary" onClick={() => resetForm(false)}>
+                  Cancel
+                </button>
+              )}
             </div>
           </div>
         </form>
@@ -214,21 +244,29 @@ export default function Income() {
       {/* ── List ───────────────────────────────────────────────── */}
       <div className="card records-card">
         <div className="card-header-row">
-          <h2>Income Records</h2>
-          <select
-            value={selectedMonth}
-            onChange={e => setMonth(e.target.value)}
-            className="month-select"
-          >
-            <option value="all">All Months</option>
-            {MONTHS.map(m => (
-              <option key={m.key} value={m.key}>{m.label}</option>
-            ))}
-          </select>
+          <h2>Income records</h2>
+          <div className="records-filters">
+            <label className="search-box">
+              <Search aria-hidden="true" />
+              <input
+                type="search"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search name or receipt"
+                aria-label="Search income records"
+              />
+            </label>
+            <select value={selectedMonth} onChange={e => setMonth(e.target.value)} className="month-select" aria-label="Filter by month">
+              <option value="all">All months</option>
+              {MONTHS.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}
+            </select>
+          </div>
         </div>
 
         {sorted.length === 0 ? (
-          <p className="empty-state">No income records yet. Add one above.</p>
+          <p className="empty-state">
+            {data.income.length === 0 ? 'No income records yet. Add one above.' : 'No records match this filter.'}
+          </p>
         ) : (
           <div className="table-wrap">
             <table className="data-table">
@@ -237,40 +275,28 @@ export default function Income() {
                   <th>Date</th>
                   <th>Receipt</th>
                   <th>Name</th>
-                  <th>Tithes</th>
-                  <th>Offerings</th>
-                  <th>Pledges</th>
-                  <th>Interest</th>
-                  <th>Total Paid</th>
+                  <th className="num">Total Paid</th>
+                  {tableCategories.map(c => <th key={c.id} className="num">{c.label}</th>)}
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {sorted.map(r => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={r.id === editId ? 'row-editing' : ''}>
                     <td>{dayjs(r.date).format('DD MMM YYYY')}</td>
                     <td>{r.receiptNo || '—'}</td>
-                    <td>{r.name}</td>
-                    <td>{formatCurrency(r.tithes)}</td>
-                    <td>{formatCurrency(r.offerings)}</td>
-                    <td>{formatCurrency(r.pledges)}</td>
-                    <td>{formatCurrency(r.bankInterest)}</td>
-                    <td className="total-cell">{formatCurrency(r.totalPaid)}</td>
-                    <td>
-                      <button
-                        className="btn-icon btn-edit"
-                        onClick={() => handleEdit(r)}
-                        title="Edit"
-                        aria-label="Edit income record"
-                      >
+                    <td className="nowrap">{r.name}</td>
+                    <td className="num total-cell">{formatCurrency(r.totalPaid)}</td>
+                    {tableCategories.map(c => (
+                      <td key={c.id} className={`num ${r.amounts?.[c.id] ? '' : 'muted'}`}>
+                        {r.amounts?.[c.id] ? formatCurrency(r.amounts[c.id]) : '–'}
+                      </td>
+                    ))}
+                    <td className="actions-cell">
+                      <button className="btn-icon btn-edit" onClick={() => handleEdit(r)} title="Edit" aria-label={`Edit income from ${r.name}`}>
                         <Pencil aria-hidden="true" strokeWidth={2.4} />
                       </button>
-                      <button
-                        className="btn-icon btn-danger"
-                        onClick={() => setDeleteId(r.id)}
-                        title="Delete"
-                        aria-label="Delete income record"
-                      >
+                      <button className="btn-icon btn-danger" onClick={() => setDeleteId(r.id)} title="Delete" aria-label={`Delete income from ${r.name}`}>
                         <Trash2 aria-hidden="true" strokeWidth={2.4} />
                       </button>
                     </td>
@@ -279,10 +305,13 @@ export default function Income() {
               </tbody>
               <tfoot>
                 <tr className="total-row">
-                  <td colSpan={7}><strong>Total</strong></td>
-                  <td className="income-cell">
-                    <strong>{formatCurrency(totalDisplayed)}</strong>
-                  </td>
+                  <td colSpan={3}><strong>Total ({sorted.length} {sorted.length === 1 ? 'record' : 'records'})</strong></td>
+                  <td className="num income-cell"><strong>{formatCurrency(totalDisplayed)}</strong></td>
+                  {tableCategories.map(c => (
+                    <td key={c.id} className="num">
+                      {formatCurrency(sorted.reduce((acc, r) => acc + (r.amounts?.[c.id] || 0), 0))}
+                    </td>
+                  ))}
                   <td />
                 </tr>
               </tfoot>
@@ -292,18 +321,17 @@ export default function Income() {
       </div>
 
       {/* ── Delete modal ────────────────────────────────────────── */}
-      {deleteId && (
+      {deleting && (
         <div className="modal-overlay">
-          <div className="modal">
-            <h3>Confirm Delete</h3>
-            <p>Are you sure you want to delete this income record? This cannot be undone.</p>
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="del-title">
+            <h3 id="del-title">Delete this income record?</h3>
+            <p>
+              {deleting.name}, {dayjs(deleting.date).format('D MMM YYYY')}, {formatCurrency(deleting.totalPaid)}.
+              This cannot be undone.
+            </p>
             <div className="modal-actions">
-              <button className="btn btn-danger" onClick={() => handleDelete(deleteId)}>
-                Delete
-              </button>
-              <button className="btn btn-secondary" onClick={() => setDeleteId(null)}>
-                Cancel
-              </button>
+              <button className="btn btn-danger" onClick={() => handleDelete(deleteId)}>Delete</button>
+              <button className="btn btn-secondary" onClick={() => setDeleteId(null)} autoFocus>Cancel</button>
             </div>
           </div>
         </div>

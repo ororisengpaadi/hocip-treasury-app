@@ -1,85 +1,117 @@
-name: CI/CD — Build & Release
+name: Build & Release (Windows)
 
+# Every push to main publishes a "Latest build" release with a Windows installer,
+# so the newest version can always be downloaded from the Releases page.
+# Pushing a tag like v1.2.0 publishes a permanent, versioned release.
 on:
   push:
-    branches:
-      - main
-      - master
-    tags:
-      - 'v*' # Triggers the CD pipeline when you push a tag like v1.0.0
+    branches: [main]
+    tags: ['v*']
   pull_request:
-    branches:
-      - main
-      - master
+    branches: [main]
+  workflow_dispatch:
 
-env:
-  # Resolves the Node.js 20 deprecation warning
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+permissions:
+  contents: write # create releases and upload installers
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  build-and-release:
-    permissions:
-      contents: write # Required for GitHub to create a release and upload assets
-
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - macos-latest
-          - windows-latest
-
-    runs-on: ${{ matrix.os }}
-    
+  windows:
+    runs-on: windows-latest
     defaults:
       run:
+        shell: bash
         working-directory: ./hocip-treasury-app
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18
+          node-version: 22 # Vite 7 needs Node 20.19+
           cache: npm
           cache-dependency-path: hocip-treasury-app/package-lock.json
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install WiX Toolset (Windows)
-        if: runner.os == 'Windows'
-        run: choco install wixtoolset -y
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: hocip-treasury-app/src-tauri -> target
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Build frontend
-        run: npm run build
+      - name: Run calculation tests
+        run: |
+          node src/utils/calculations.test.js
+          node src/utils/financialYear.test.js
 
-      - name: Build Tauri app
-        run: npm run tauri build
+      - name: Use tag as app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          node -e "
+            const fs = require('fs');
+            for (const f of ['package.json', 'src-tauri/tauri.conf.json']) {
+              const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+              j.version = process.argv[1];
+              fs.writeFileSync(f, JSON.stringify(j, null, 2) + '\n');
+            }" "$VERSION"
+          echo "App version set to $VERSION"
 
-      - name: Upload bundles as artifacts (CI Mode)
-        # Only upload to standard Actions artifacts on regular pushes/PRs (not tags)
-        if: "!startsWith(github.ref, 'refs/tags/v')"
+      # tauri build runs `npm run build` (beforeBuildCommand) itself.
+      # NSIS = setup .exe (per-user, no admin rights needed); MSI for IT-managed installs.
+      - name: Build Windows installers
+        run: npm run tauri build -- --bundles nsis,msi
+
+      - name: Collect installers with friendly names
+        id: collect
+        run: |
+          mkdir -p ../dist-installers
+          SUFFIX=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then SUFFIX="-${GITHUB_REF_NAME}"; fi
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe "../dist-installers/HOCIP-Treasury-Setup${SUFFIX}.exe"
+          cp src-tauri/target/release/bundle/msi/*.msi       "../dist-installers/HOCIP-Treasury${SUFFIX}.msi"
+          ls -la ../dist-installers
+
+      - name: Upload installers (workflow artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: tauri-bundles-${{ runner.os }}
-          path: |
-            hocip-treasury-app/src-tauri/target/release/bundle/**/*.msi
-            hocip-treasury-app/src-tauri/target/release/bundle/**/*.dmg
-            hocip-treasury-app/src-tauri/target/release/bundle/**/*.app
+          name: HOCIP-Treasury-Windows
+          path: dist-installers/*
+          retention-days: 30
 
-      - name: Publish to GitHub Release (CD Mode)
-        # Only run this step if the workflow was triggered by a tag push (e.g. v1.0.0)
+      - name: Publish "Latest build" release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-build --yes --cleanup-tag || true
+          gh release create latest-build dist-installers/* \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Latest build (main)" \
+            --notes "Automatic Windows build of the latest commit on main ($(git rev-parse --short HEAD)): $(git log -1 --pretty=%s).
+
+          **Download \`HOCIP-Treasury-Setup.exe\`** and run it. If Windows shows \"Windows protected your PC\", click **More info**, then **Run anyway** (the installer is not code-signed).
+
+          Built $(date -u '+%Y-%m-%d %H:%M UTC')."
+
+      - name: Publish versioned release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          # softprops/action-gh-release supports globs and handles matrix safely
-          files: |
-            hocip-treasury-app/src-tauri/target/release/bundle/**/*.msi
-            hocip-treasury-app/src-tauri/target/release/bundle/**/*.dmg
-            hocip-treasury-app/src-tauri/target/release/bundle/**/*.app
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist-installers/* \
+            --title "HOCIP Treasury $GITHUB_REF_NAME" \
+            --generate-notes \
+            --latest

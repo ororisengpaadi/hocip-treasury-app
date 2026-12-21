@@ -27,18 +27,29 @@ export function sumField(records, field) {
   return records.reduce((acc, r) => acc + (parseFloat(r[field]) || 0), 0);
 }
 
-export function getMonthlyTotals(income, expenses) {
+export function sumAmounts(records, categoryId) {
+  return records.reduce((acc, r) => acc + (parseFloat(r.amounts?.[categoryId]) || 0), 0);
+}
+
+export function expenseTotal(record) {
+  return (parseFloat(record.amount) || 0) + (parseFloat(record.bankCharges) || 0);
+}
+
+/**
+ * Per-month totals for the financial year.
+ * `byCategory` maps each income category id to that month's total.
+ */
+export function getMonthlyTotals(income, expenses, incomeCategories = []) {
   return MONTHS.map(m => {
     const monthIncome   = filterByMonth(income, m.key);
     const monthExpenses = filterByMonth(expenses, m.key);
     const totalIncome   = sumField(monthIncome, 'totalPaid');
     const totalExpenses = sumField(monthExpenses, 'amount') + sumField(monthExpenses, 'bankCharges');
+    const byCategory = {};
+    incomeCategories.forEach(c => { byCategory[c.id] = sumAmounts(monthIncome, c.id); });
     return {
       ...m,
-      tithes:        sumField(monthIncome, 'tithes'),
-      offerings:     sumField(monthIncome, 'offerings'),
-      pledges:       sumField(monthIncome, 'pledges'),
-      bankInterest:  sumField(monthIncome, 'bankInterest'),
+      byCategory,
       totalIncome,
       totalExpenses,
       balance: totalIncome - totalExpenses,
@@ -46,7 +57,45 @@ export function getMonthlyTotals(income, expenses) {
   });
 }
 
+/** Expense totals (amount + charges) grouped by category, largest first. */
+export function expensesByCategory(expenses, expenseCategories) {
+  const totals = new Map();
+  expenses.forEach(e => {
+    totals.set(e.categoryId, (totals.get(e.categoryId) || 0) + expenseTotal(e));
+  });
+  return [...totals.entries()]
+    .map(([id, total]) => ({
+      id,
+      label: expenseCategories.find(c => c.id === id)?.label ?? 'Uncategorised',
+      total,
+    }))
+    .sort((a, b) => b.total - a.total);
+}
+
+// "R 12 345.67" / "-R 50.00" — thousands grouped so large totals stay readable.
 export function formatCurrency(val) {
   const n = parseFloat(val) || 0;
-  return `R ${n.toFixed(2)}`;
+  const [whole, cents] = Math.abs(n).toFixed(2).split('.');
+  const body = `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}.${cents}`;
+  return `${Math.round(n * 100) < 0 ? "-" : ""}R ${body}`;
+}
+
+// Rounds to cents so floating-point sums (0.1 + 0.2) never leak into totals.
+export function roundCents(val) {
+  return Math.round((parseFloat(val) || 0) * 100) / 100;
+}
+
+/**
+ * Cash on hand at the end of `date`: opening balance + income − expenses
+ * dated on or before it. `excludeExpenseId` leaves out the record being edited.
+ */
+export function balanceAsOf(data, date, excludeExpenseId = null) {
+  const opening = parseFloat(data.settings?.openingBalance) || 0;
+  const income = data.income
+    .filter(r => r.date <= date)
+    .reduce((acc, r) => acc + (parseFloat(r.totalPaid) || 0), 0);
+  const spent = data.expenses
+    .filter(r => r.date <= date && r.id !== excludeExpenseId)
+    .reduce((acc, r) => acc + expenseTotal(r), 0);
+  return opening + income - spent;
 }

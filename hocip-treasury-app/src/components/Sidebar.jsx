@@ -5,6 +5,7 @@ import {
   ClipboardList,
   HandCoins,
   ReceiptText,
+  Settings,
 } from 'lucide-react';
 import './Sidebar.css';
 
@@ -14,6 +15,7 @@ const links = [
   { to: '/expenses',  Icon: ReceiptText, label: 'Expenses' },
   { to: '/monthly',   Icon: CalendarDays, label: 'Monthly Report' },
   { to: '/annual',    Icon: ClipboardList, label: 'Annual Report' },
+  { to: '/settings',  Icon: Settings, label: 'Settings' },
 ];
 
 export default function Sidebar() {
